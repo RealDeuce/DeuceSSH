@@ -338,6 +338,7 @@ endif()
 
 set(DEUCESSH_SOURCES
 	ssh-trans.c ssh.c ssh-auth.c ssh-conn.c
+	crypto/base64.c
 	${DSSH_CRYPTO_IMPL}
 	${DSSH_PRIVATE_KEY_FILE_SOURCE}
 	key_algo/signature-result.c

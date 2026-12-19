@@ -241,7 +241,7 @@ my_hostkey_verify(const char *algo_name, unsigned int key_bits,
     size_t key_blob_len, void *cbdata)
 {
     const char *expected = (const char *)cbdata; /* trusted SHA256: fingerprint */
-    if (expected == NULL || strlen(expected) != 50 || algo_name == NULL
+    if (expected == NULL || strlen(expected) != DSSH_SHA256_FINGERPRINT_SIZE - 1 || algo_name == NULL
         || sha256_hash == NULL || key_blob == NULL || key_blob_len == 0)
         return DSSH_HOSTKEY_REJECT;
 
@@ -251,13 +251,9 @@ my_hostkey_verify(const char *algo_name, unsigned int key_bits,
     if (rsa && key_bits < 2048)
         return DSSH_HOSTKEY_REJECT;
 
-    char encoded[45];
-    int written = dssh_base64_encode(sha256_hash, 32, encoded, sizeof(encoded));
-    if (written != 44 || encoded[43] != '=')
+    char fingerprint[DSSH_SHA256_FINGERPRINT_SIZE];
+    if (dssh_format_sha256_fingerprint(sha256_hash, 32, fingerprint, sizeof(fingerprint)) != 0)
         return DSSH_HOSTKEY_REJECT;
-    char fingerprint[51] = "SHA256:";
-    memcpy(&fingerprint[7], encoded, 43);
-    fingerprint[50] = 0;
     return strcmp(expected, fingerprint) == 0
         ? DSSH_HOSTKEY_ACCEPT : DSSH_HOSTKEY_REJECT;
 }
@@ -269,6 +265,10 @@ if (ret != 0) {
     /* Handle setup failure before starting the handshake. */
 }
 ```
+
+The callback passes the 32-byte digest directly to `dssh_format_sha256_fingerprint()`
+from `<deucessh-crypto.h>`. Allow `DSSH_SHA256_FINGERPRINT_SIZE` bytes including
+the terminating NUL. The helper leaves the output unchanged on failure.
 
 The callback checks the key again during rekey. The expected fingerprint is
 `SHA256:` followed by 43 unpadded base64 characters. Obtain it through trusted
@@ -302,16 +302,26 @@ verified this way).
 
 `<deucessh.h>` provides the header version as `DSSH_VERSION_STRING` and
 as three integers for use in `#if` expressions, `DSSH_VERSION_MAJOR`,
-`DSSH_VERSION_MINOR` and `DSSH_VERSION_PATCH`.
+`DSSH_VERSION_MINOR` and `DSSH_VERSION_PATCH`. Use
+`#if DSSH_VERSION_AT_LEAST(1, 0, 0)` to compare the header version at
+compile time.
 
 ```c
 printf("DeuceSSH headers %s, linked library %s\n",
     DSSH_VERSION_STRING, dssh_version());
+const char *runtime = dssh_crypto_backend_version();
+printf("Crypto backend %s %s\n", dssh_crypto_backend(),
+    runtime != NULL ? runtime : "(version unavailable)");
 ```
 
 `dssh_version()` returns the linked library's version (for example, `"1.0.0"`).
 It requires no initialization and returns a library-owned string with static
 storage duration. Customizing the SSH identification string leaves it unchanged.
+
+`dssh_crypto_backend()` identifies the built-in backend as `"Botan"` or
+`"OpenSSL"`. `dssh_crypto_backend_version()` asks that backend for its runtime
+version and returns NULL if unavailable. Both queries work before session
+initialization and return borrowed strings for diagnostics.
 
 ## SSH Identification String
 
@@ -347,12 +357,29 @@ if (dssh_session_is_terminated(sess)) { /* ... */ }
 and sets the terminate flag.  `dssh_session_terminate()` sets the flag
 without sending anything.
 
-## Negotiated Algorithm Queries
-
-After a successful handshake, query the negotiated algorithms and
-peer version string.  Returns NULL if not yet negotiated:
+After termination and before cleanup, query the peer's disconnect reason
+even if no diagnostic callback was installed.
 
 ```c
+uint32_t reason = dssh_session_get_disconnect_reason(sess);
+if (reason != 0)
+    fprintf(stderr, "Peer disconnect %" PRIu32 " (%s)\n",
+        reason, dssh_disconnect_strerror(reason));
+```
+
+Only a valid incoming `SSH_MSG_DISCONNECT` sets the reason. Zero means no
+such message has been received. Private codes are preserved.
+`dssh_disconnect_strerror()` returns a static description of the numeric
+code. The peer's own message and language remain available through the
+diagnostic callback.
+
+## Negotiated Algorithm Queries
+
+After a successful handshake, query the negotiated algorithms and both SSH
+identification lines. Algorithm queries return NULL until negotiated.
+
+```c
+const char *local = dssh_transport_get_local_version(sess);
 const char *peer = dssh_transport_get_remote_version(sess);
 const char *kex  = dssh_transport_get_kex_name(sess);
 const char *hk   = dssh_transport_get_hostkey_name(sess);
@@ -368,8 +395,11 @@ The language field functions use the same `enum dssh_direction`.
 Each call snapshots the latest negotiated selection. During rekey a selection
 can be visible before its keys become active; separate calls are separate
 snapshots. Algorithm names are borrowed from process-lifetime registered
-definitions. The remote version string is session-owned. Coordinate all calls
-using the handle with session cleanup.
+definitions. The session owns both identification lines, including any
+comment and excluding CRLF. The local getter returns NULL until the line
+has been sent successfully. The remote getter returns an empty string until
+the peer's line arrives. Serialize identification queries with the handshake
+and coordinate all handle use with session cleanup.
 
 ## Secure Memory
 

@@ -1,5 +1,7 @@
 # DeuceSSH
 
+[Release notes](RELEASES.md) · [Report a vulnerability](SECURITY.md)
+
 A from-scratch SSH library in standard C17 implementing the core SSH protocol:
 
 - RFC 4251 — SSH Protocol Architecture (data types)
@@ -72,6 +74,11 @@ import library. The CMake static/shared target names remain unchanged.
 `cmake --install build --prefix <prefix>` installs headers, libraries, CMake/
 pkg-config metadata and the project/bundled-code notices in
 `share/licenses/deucessh/LICENSE.md` (using the configured install data directory).
+
+Installed CMake consumers can use `find_package(deucessh 1.0 CONFIG REQUIRED)`
+and link `deucessh::deucessh_shared` or `deucessh::deucessh_static` when
+the corresponding library is installed. With pkg-config, use `deucessh`
+for the default library or `deucessh-static` for the archive.
 
 ELF shared builds apply `-z nodlopen` when the linker supports it. Link the
 library as a program dependency; late loading with `dlopen` is unsupported in
@@ -344,7 +351,7 @@ minus (`-`); peer tokens follow the same rule. The built-in token uses
 ```c
 /* Graceful disconnect (sends SSH_MSG_DISCONNECT to peer): */
 dssh_transport_disconnect(sess,
-    SSH_DISCONNECT_BY_APPLICATION, "goodbye");
+    DSSH_DISCONNECT_BY_APPLICATION, "goodbye");
 
 /* Non-graceful (just sets terminate flag, no wire message): */
 dssh_session_terminate(sess);
@@ -2379,8 +2386,14 @@ A rekey timeout is fatal and terminates the session.
 
 ## Error Handling
 
-All functions return 0 on success, negative `DSSH_ERROR_*` codes
-on failure.  The transport layer sends `SSH_MSG_DISCONNECT` on
+Most operations return zero on success and a negative `DSSH_ERROR_*` code
+on failure. Check each function's return contract in the public headers.
+For example, channel reads and writes return byte counts, and client
+authentication can return `DSSH_AUTH_PARTIAL` or `DSSH_AUTH_CONTINUE`.
+Only `DSSH_AUTH_SUCCESS` completes authentication. Handle-returning
+constructors such as `dssh_session_init()` return NULL on failure.
+
+The transport layer sends `SSH_MSG_DISCONNECT` on
 protocol errors (negotiation failure, MAC mismatch) before returning.
 `dssh_strerror()` maps these codes to generic static strings; structured
 diagnostics provide operation-specific context when enabled.

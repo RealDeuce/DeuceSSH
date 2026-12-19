@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches: ['**']
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 
@@ -228,3 +230,43 @@ jobs:
             ${{ runner.temp }}/windows-tests.xml
             build/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
+
+  release:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+
+      - name: Verify the tested commit, package version and release notes
+        shell: bash
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::Release tag moved since the tests started"
+            exit 1
+          fi
+          version=$(awk '/^#define DSSH_VERSION_(MAJOR|MINOR|PATCH) / { v[$2] = $3 }
+            END { print v["DSSH_VERSION_MAJOR"] "." v["DSSH_VERSION_MINOR"] "." v["DSSH_VERSION_PATCH"] }' deucessh.h)
+          if [[ "$version" != "$GITHUB_REF_NAME" || "$(head -n 1 RELEASES.md)" != "# DeuceSSH $version" ]]; then
+            echo "::error::Tag, deucessh.h and RELEASES.md must agree on the release version"
+            exit 1
+          fi
+
+      - name: Publish release notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Link to the tagged documentation from the GitHub release page.
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME"
+          sed -e '1,2d' -e "s|](README.md|]($base/README.md|g" -e "s|](docs/|]($base/docs/|g" RELEASES.md |
+            gh release create "$GITHUB_REF_NAME" --verify-tag \
+              --title "DeuceSSH $GITHUB_REF_NAME" --notes-file -

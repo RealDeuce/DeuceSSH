@@ -404,6 +404,11 @@ if(DEUCESSH_CRYPTO_BACKEND STREQUAL "OpenSSL")
 		"4 tests: 4 passed, 0 failed, 0 skipped")
 endif()
 
+# Both Windows production consumers and the instrumented Unix target use
+# test_crypto.c. Backend-specific fault injection is enabled separately.
+set_property(SOURCE test_crypto.c APPEND PROPERTY COMPILE_DEFINITIONS
+	DSSH_TEST_EXPECTED_BACKEND="${DEUCESSH_CRYPTO_BACKEND}")
+
 if(WIN32)
 	include("${CMAKE_CURRENT_SOURCE_DIR}/windows.cmake")
 	return()

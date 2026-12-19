@@ -455,11 +455,7 @@ test_memcmp_null_inputs(void)
 static int
 test_backend(void)
 {
-#ifdef DSSH_CRYPTO_OPENSSL
-	ASSERT_STR_EQ(dssh_crypto_backend(), "OpenSSL");
-#else
-	ASSERT_STR_EQ(dssh_crypto_backend(), "Botan");
-#endif
+	ASSERT_STR_EQ(dssh_crypto_backend(), DSSH_TEST_EXPECTED_BACKEND);
 	const char *version = dssh_crypto_backend_version();
 	ASSERT_NOT_NULL(version);
 	ASSERT_TRUE(version[0] != 0);

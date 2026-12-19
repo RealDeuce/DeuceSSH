@@ -468,19 +468,28 @@ my_passwd_change_cb(const uint8_t *prompt, size_t prompt_len,
 
 ```c
 #include "deucessh-algorithms.h"
+#include "deucessh-auth.h"
 
 /* Register ssh-ed25519 during global setup, checking its return there.
  * After creating this client session and completing its handshake: */
 int ret = dssh_session_load_client_key_file(sess, "ssh-ed25519",
     "/path/to/id_ed25519", NULL, NULL);
 if (ret == 0)
-    ret = dssh_auth_publickey(sess, "user", "ssh-ed25519");
+    ret = dssh_auth_publickey(sess, "user", "ssh-ed25519", DSSH_AUTH_PUBLICKEY_PROBE_FIRST);
 /* Handle ret using the client authentication outcomes described above. */
 ```
 
-The function signs the session-bound authentication data (session ID
-+ request fields) per RFC 4252 s7 and sends the signed request.
-Works with any registered key algorithm that supports signing. The application
+The last argument, `bool probe_first`, selects the RFC 4252 §7 exchange for
+each attempt.
+
+- `DSSH_AUTH_PUBLICKEY_DIRECT` (`false`) signs and sends the request immediately.
+- `DSSH_AUTH_PUBLICKEY_PROBE_FIRST` (`true`) sends an unsigned offer. If the
+  server declines, the call returns `DSSH_AUTH_CONTINUE` without invoking the
+  signer. If the server echoes the exact algorithm and key in `SSH_MSG_USERAUTH_PK_OK`,
+  the same call signs and sends the request, then waits for the authentication
+  result. This adds one round trip for an accepted offer.
+
+Both modes use the session ID and request fields for signing. The application
 chooses the order of methods and keys through explicit authentication calls.
 
 Each client session can hold one local key per algorithm. When no local key is

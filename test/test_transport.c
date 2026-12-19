@@ -1732,6 +1732,7 @@ test_set_version_valid(void)
 {
 	dssh_test_reset_global_config();
 	ASSERT_EQ(dssh_transport_set_version("MySSH_1.0", NULL), 0);
+	ASSERT_STR_EQ(dssh_version(), DSSH_VERSION_STRING);
 	dssh_test_reset_global_config();
 	return TEST_PASS;
 }

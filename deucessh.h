@@ -10,6 +10,18 @@
 extern "C" {
 #endif
 
+/* Header version. CMake also reads these components for the package version. */
+#define DSSH_VERSION_MAJOR 1
+#define DSSH_VERSION_MINOR 0
+#define DSSH_VERSION_PATCH 0
+#define DSSH_VERSION_STRING DSSH_ABI_STRING(DSSH_VERSION_MAJOR) "." \
+	DSSH_ABI_STRING(DSSH_VERSION_MINOR) "." DSSH_ABI_STRING(DSSH_VERSION_PATCH)
+
+/* Return the linked library's "major.minor.patch" version. No initialization
+ * is required. The library owns the string, which has static storage duration.
+ * Changing the SSH identification string does not affect this value. */
+DSSH_PUBLIC const char *dssh_version(void) DSSH_ABI(dssh_version);
+
 /* Error codes returned by library functions.  Zero is success;
  * negative values are errors. */
 #define DSSH_ERROR_NONE          0

@@ -10,6 +10,12 @@
 static _Thread_local struct dssh_session_scope *active_session_scope;
 static _Thread_local bool result_callback_active;
 
+DSSH_PUBLIC const char *
+dssh_version(void)
+{
+	return DSSH_VERSION_STRING;
+}
+
 #ifdef DSSH_TESTING
 DSSH_PRIVATE int
 dssh_test_unlock_boundary(mtx_t *mutex)

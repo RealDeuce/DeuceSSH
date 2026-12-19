@@ -298,7 +298,22 @@ If the callback is not set on a client session,
 sessions ignore this callback (the server's own host key is not
 verified this way).
 
-## Version String
+## Library Version
+
+`<deucessh.h>` provides the header version as `DSSH_VERSION_STRING` and
+as three integers for use in `#if` expressions, `DSSH_VERSION_MAJOR`,
+`DSSH_VERSION_MINOR` and `DSSH_VERSION_PATCH`.
+
+```c
+printf("DeuceSSH headers %s, linked library %s\n",
+    DSSH_VERSION_STRING, dssh_version());
+```
+
+`dssh_version()` returns the linked library's version (for example, `"1.0.0"`).
+It requires no initialization and returns a library-owned string with static
+storage duration. Customizing the SSH identification string leaves it unchanged.
+
+## SSH Identification String
 
 Customize the SSH identification string (RFC 4253 s4.2):
 

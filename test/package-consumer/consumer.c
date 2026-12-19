@@ -26,6 +26,9 @@ consumer_entry(void)
 	};
 	static const uint8_t input[] = { 'a', 'b', 'c' };
 	uint8_t digest[32];
+	const char *version = dssh_version();
+	if (version == NULL || strcmp(version, DSSH_VERSION_STRING) != 0)
+		return 1;
 	if (dssh_chan_set_close_linger(NULL, 0) != DSSH_ERROR_INVALID
 	    || dssh_chan_poll(NULL, DSSH_POLL_WRITE, 0) != DSSH_ERROR_INVALID
 	    || dssh_chan_write(NULL, 0, input, sizeof(input)) != DSSH_ERROR_INVALID)

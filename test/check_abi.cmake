@@ -26,7 +26,7 @@ foreach(assignment IN LISTS assignments)
 		list(APPEND expected "${name}_v${version}")
 	endif()
 	if(name STREQUAL dssh_hash_oneshot OR name STREQUAL dssh_chan_poll OR name STREQUAL dssh_chan_write
-	    OR name STREQUAL dssh_chan_set_close_linger)
+	    OR name STREQUAL dssh_chan_set_close_linger OR name STREQUAL dssh_version)
 		if(FORMAT STREQUAL ELF)
 			list(APPEND required "${name}@DEUCESSH_${dotted}")
 		elseif(FORMAT STREQUAL MACHO)

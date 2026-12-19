@@ -45,9 +45,6 @@ cleanse_free(void *ptr, size_t len)
 
 /* struct dssh_transport_global_config is defined in ssh-trans.h */
 
-#ifndef DSSH_VERSION_STRING
- #define DSSH_VERSION_STRING "0.0"
-#endif
 static const char sw_ver[]             = "DeuceSSH_" DSSH_VERSION_STRING;
 static const char ssh_version_prefix[] = "SSH-2.0-";
 

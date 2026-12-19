@@ -27,6 +27,10 @@ Built-in algorithms use standardized names; no proprietary extensions are implem
   (libcrypto only — no libssl)
 - **C11 threads** (`<threads.h>`, `<stdatomic.h>`) — used internally only, not exposed in public headers
 
+CMake looks for `botan-3` through pkg-config, then for the shared
+`botan::botan` target in Botan's CMake package. Windows CI uses vcpkg
+with the `x64-windows` triplet and tests each backend separately.
+
 Botan-backed binaries require an ABI-compatible Botan library. Compatible
 updates do not require an exact release-version match. Rebuild DeuceSSH when
 Botan's ABI changes; the source/API minimum remains 3.13.0.

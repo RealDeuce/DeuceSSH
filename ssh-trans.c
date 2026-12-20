@@ -424,16 +424,6 @@ version_tx(struct dssh_session_s *sess)
 	return 0;
 }
 
-static dssh_kex
-find_kex(const char *name)
-{
-	for (dssh_kex k = gconf.kex_head; k != NULL; k = k->next) {
-		if (strcmp(k->name, name) == 0)
-			return k;
-	}
-	return NULL;
-}
-
 DSSH_PRIVATE dssh_key_algo
 find_key_algo(const char *name)
 {
@@ -465,8 +455,7 @@ dssh_transport_get_kex_name(struct dssh_session_s *sess)
 {
 	if (sess == NULL || dssh_io_callback_active(sess))
 		return NULL;
-	dssh_kex selected = sess->trans.kex_selected;
-	return selected != NULL ? selected->name : NULL;
+	return sess->trans.kex_wire_name;
 }
 
 DSSH_PUBLIC const char *
@@ -548,7 +537,7 @@ transport_handshake_inner(struct dssh_session_s *sess)
 	if (res < 0)
 		goto fail;
 	DSSH_LOGF(sess, DSSH_LOG_DEBUG, DSSH_ERROR_NONE,
-	    "Handshake complete: kex=%s hostkey=%s cipher=%s mac=%s", sess->trans.kex_selected->name,
+	    "Handshake complete: kex=%s hostkey=%s cipher=%s mac=%s", sess->trans.kex_wire_name,
 	    sess->trans.key_algo_selected->name, sess->trans.enc_c2s_selected->name,
 	    sess->trans.mac_c2s_selected->name);
 	return 0;
@@ -3135,6 +3124,46 @@ find_node_by_name(void *head, size_t name_offset, dssh_registry_next next,
 	return NULL;
 }
 
+/* Only names explicitly identified as equivalent by the respective RFCs.
+ * A separately registered implementation always owns its exact spelling. */
+static const struct {
+	const char *canonical;
+	const char *alias;
+} kex_aliases[] = {
+	{"curve25519-sha256", "curve25519-sha256@libssh.org"}, /* RFC 8731 */
+	{"sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com"}, /* RFC 9941 */
+};
+
+static dssh_kex
+registered_kex(const char *name, size_t len)
+{
+	return find_node_by_name(gconf.kex_head, offsetof(struct dssh_kex_s, name), registry_next_kex, name, len);
+}
+
+struct kex_match {
+	dssh_kex method;
+	const char *wire_name;
+};
+
+static struct kex_match
+find_kex(const char *name, size_t len)
+{
+	dssh_kex method = registered_kex(name, len);
+	if (method != NULL)
+		return (struct kex_match){method, method->name};
+	for (size_t i = 0; i < sizeof(kex_aliases) / sizeof(kex_aliases[0]); i++) {
+		const char *alias = kex_aliases[i].alias;
+		if (len == strlen(alias) && memcmp(name, alias, len) == 0) {
+			const char *canonical = kex_aliases[i].canonical;
+			method = registered_kex(canonical, strlen(canonical));
+			if (method != NULL)
+				return (struct kex_match){method, alias};
+			break;
+		}
+	}
+	return (struct kex_match){0};
+}
+
 static bool
 next_name(struct dssh_name_list list, size_t *pos, struct dssh_name_list *name)
 {
@@ -3170,21 +3199,8 @@ list_has_text(struct dssh_name_list list, const char *text)
 }
 
 static int
-append_registered_name(void *node, size_t name_offset, char *buf, size_t bufsz,
-    size_t *pos, bool hostkeys)
+append_name(const char *name, char *buf, size_t bufsz, size_t *pos)
 {
-	if (hostkeys) {
-		dssh_key_algo key = node;
-		if (key->haskey == NULL)
-			return 0;
-		int available = key->haskey(key->ctx);
-		if (available < 0)
-			return available;
-		if (available == 0)
-			return 0;
-	}
-	const unsigned char *entry = node;
-	const char *name = (const char *)&entry[name_offset];
 	size_t len = strlen(name);
 	if (len == 0 || len > DSSH_ALGO_NAME_MAX)
 		return DSSH_ERROR_INVALID;
@@ -3199,6 +3215,36 @@ append_registered_name(void *node, size_t name_offset, char *buf, size_t bufsz,
 	return 0;
 }
 
+static int
+append_registered_name(void *node, size_t name_offset, char *buf, size_t bufsz,
+    size_t *pos, bool hostkeys)
+{
+	if (hostkeys) {
+		dssh_key_algo key = node;
+		if (key->haskey == NULL)
+			return 0;
+		int available = key->haskey(key->ctx);
+		if (available <= 0)
+			return available;
+	}
+	const unsigned char *entry = node;
+	const char *name = (const char *)&entry[name_offset];
+	return append_name(name, buf, bufsz, pos);
+}
+
+static int
+append_kex_alias(dssh_kex method, char *buf, size_t bufsz, size_t *pos)
+{
+	for (size_t i = 0; i < sizeof(kex_aliases) / sizeof(kex_aliases[0]); i++) {
+		if (strcmp(method->name, kex_aliases[i].canonical) != 0)
+			continue;
+		const char *alias = kex_aliases[i].alias;
+		if (registered_kex(alias, strlen(alias)) == NULL)
+			return append_name(alias, buf, bufsz, pos);
+	}
+	return 0;
+}
+
 static int64_t
 build_namelist_inner(void *head, size_t name_offset, dssh_registry_next next,
     char *buf, size_t bufsz,
@@ -3208,10 +3254,14 @@ build_namelist_inner(void *head, size_t name_offset, dssh_registry_next next,
 		return DSSH_ERROR_TOOLONG;
 	buf[0] = 0;
 	size_t pos = 0;
+	bool kex_names = head != NULL && head == gconf.kex_head;
 	int ret;
 	if (filter == NULL) {
 		for (void *node = head; node != NULL; node = next(node)) {
 			ret = append_registered_name(node, name_offset, buf, bufsz, &pos, hostkeys);
+			/* Prefer the RFC name, then offer its alias before the next method. */
+			if (ret == 0 && kex_names)
+				ret = append_kex_alias(node, buf, bufsz, &pos);
 			if (ret < 0)
 				return ret;
 		}
@@ -3222,10 +3272,18 @@ build_namelist_inner(void *head, size_t name_offset, dssh_registry_next next,
 		size_t offset = 0;
 		while (next_name(names, &offset, &name)) {
 			const char *text = (const char *)name.data;
-			void *node = find_node_by_name(head, name_offset, next, text, name.len);
-			if (node == NULL)
-				continue;
-			ret = append_registered_name(node, name_offset, buf, bufsz, &pos, hostkeys);
+			if (kex_names) {
+				struct kex_match match = find_kex(text, name.len);
+				if (match.method == NULL)
+					continue;
+				ret = append_name(match.wire_name, buf, bufsz, &pos);
+			}
+			else {
+				void *node = find_node_by_name(head, name_offset, next, text, name.len);
+				if (node == NULL)
+					continue;
+				ret = append_registered_name(node, name_offset, buf, bufsz, &pos, hostkeys);
+			}
 			if (ret < 0)
 				return ret;
 		}
@@ -3601,6 +3659,7 @@ negotiate_algorithms(struct dssh_session_s *sess,
 		    sess->trans.client ? "ext-info-s" : "ext-info-c");
 	}
 	sess->trans.kex_selected = NULL;
+	sess->trans.kex_wire_name = NULL;
 	sess->trans.key_algo_selected = NULL;
 	struct dssh_name_list kex_client = client[0];
 	struct dssh_name_list client_guess, server_guess;
@@ -3624,7 +3683,8 @@ negotiate_algorithms(struct dssh_session_s *sess,
 		}
 		if (sess->kex_filter != NULL && !name_in_filter(text, name.len, sess->kex_filter))
 			continue;
-		dssh_kex kex = find_node_by_name(gconf.kex_head, offsetof(struct dssh_kex_s, name), registry_next_kex, text, name.len);
+		struct kex_match match = find_kex(text, name.len);
+		dssh_kex kex = match.method;
 		if (kex == NULL || !list_has_name(server[0], name))
 			continue;
 		common_kex = true;
@@ -3636,6 +3696,7 @@ negotiate_algorithms(struct dssh_session_s *sess,
 		dssh_key_algo key = negotiate_key(client[1], server[1], required, sess->key_algo_filter);
 		if (key != NULL) {
 			sess->trans.kex_selected = kex;
+			sess->trans.kex_wire_name = match.wire_name;
 			sess->trans.key_algo_selected = key;
 			break;
 		}
@@ -3676,7 +3737,7 @@ negotiate_algorithms(struct dssh_session_s *sess,
 		char key_guess[DSSH_ALGO_NAME_MAX + 1];
 		first_name(peer[0], kex_guess, sizeof(kex_guess));
 		first_name(peer[1], key_guess, sizeof(key_guess));
-		if (strcmp(sess->trans.kex_selected->name, kex_guess) != 0
+		if (strcmp(sess->trans.kex_wire_name, kex_guess) != 0
 		    || strcmp(sess->trans.key_algo_selected->name, key_guess) != 0) {
 			uint8_t type;
 			uint8_t *payload;
@@ -3879,7 +3940,7 @@ kex_exchange(struct dssh_session_s *sess)
 {
 	int res = kex(sess);
 	if (res < 0 && sess->rx_detail == NULL)
-		sess->rx_detail = sess->trans.kex_selected->name;
+		sess->rx_detail = sess->trans.kex_wire_name;
 	if (res < 0 && !atomic_load_explicit(&sess->terminate, memory_order_acquire))
 		return transport_disconnect_result(sess, SSH_DISCONNECT_KEY_EXCHANGE_FAILED,
 		    "key exchange failed", res);
@@ -4596,6 +4657,7 @@ static void
 transport_cleanup(struct dssh_session_s *sess)
 {
 	kex_cleanup_state(sess);
+	sess->trans.kex_wire_name = NULL;
 	if (sess->trans.kex_selected)
 		sess->trans.kex_selected = NULL;
 	if (sess->trans.key_algo_selected)
@@ -4737,6 +4799,7 @@ dssh_session_init(bool client, size_t max_packet_size)
 	atomic_init(&sess->lifecycle_busy, false);
 	atomic_init(&sess->log_mirror_suppressed, false);
 	atomic_init(&sess->trans.kex_selected, NULL);
+	atomic_init(&sess->trans.kex_wire_name, NULL);
 	atomic_init(&sess->trans.key_algo_selected, NULL);
 	atomic_init(&sess->trans.enc_c2s_selected, NULL);
 	atomic_init(&sess->trans.enc_s2c_selected, NULL);
@@ -4893,7 +4956,7 @@ dssh_kex_set_ctx(const char *name, void *ctx)
 	 * read concurrently by active sessions during KEX. */
 	if (gconf.used)
 		return DSSH_ERROR_TOOLATE;
-	dssh_kex k = find_kex(name);
+	dssh_kex k = find_kex(name, strlen(name)).method;
 
 	if (k == NULL)
 		return DSSH_ERROR_INIT;

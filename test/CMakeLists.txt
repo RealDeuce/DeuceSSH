@@ -3466,8 +3466,9 @@ if(DEUCESSH_TEST_OPENSSH)
 					endforeach()
 				endforeach()
 			endif()
-			foreach(method IN ITEMS curve25519-sha256 diffie-hellman-group-exchange-sha256
-					sntrup761x25519-sha512 mlkem768x25519-sha256
+			foreach(method IN ITEMS curve25519-sha256 curve25519-sha256@libssh.org
+					sntrup761x25519-sha512 sntrup761x25519-sha512@openssh.com
+					diffie-hellman-group-exchange-sha256 mlkem768x25519-sha256
 					diffie-hellman-group14-sha256 diffie-hellman-group16-sha512)
 				foreach(role IN ITEMS client server)
 					set(interop_name dssh_openssh_${form}_${role}_${method})

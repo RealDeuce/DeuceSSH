@@ -1888,7 +1888,7 @@ dssh_add_output_test(dssh_transport_modules_stateless dssh_test_transport "1 pas
 	--exact modules/stateless)
 set_tests_properties(dssh_transport_modules_stateless PROPERTIES
 	ENVIRONMENT "${DSSH_TEST_KEY_ENV}" FIXTURES_REQUIRED dssh_cached_keys)
-foreach(part IN ITEMS grammar bytes bounds setters output)
+foreach(part IN ITEMS diagnostics grammar bytes bounds setters output)
 	add_test(NAME dssh_transport_identification_${part}
 		COMMAND dssh_test_transport --exact identification/${part})
 endforeach()

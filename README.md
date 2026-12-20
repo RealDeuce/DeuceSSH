@@ -2350,6 +2350,22 @@ dssh_session_set_log_cb(sess, my_log, my_log_state);
 dssh_session_set_log_level(sess, DSSH_LOG_WARNING);
 ```
 
+Install the callback before calling `dssh_transport_handshake()` to capture
+handshake failures. The message identifies the failed stage and, when
+available, the specific cause. For example, a hyphen in the peer's software
+version produces the following error at the default log level.
+
+```text
+SSH transport handshake failed during Protocol Version Exchange: peer software version contains a prohibited hyphen (Invalid value)
+```
+
+The record's `error_code` remains `DSSH_ERROR_INVALID` in this example.
+Use the code for program logic and the message for diagnostics. Authentication
+errors identify the method or service exchange, and connection dispatch
+warnings identify the malformed SSH message. The library does not include
+rejected identification lines, passwords, or other authentication data in
+these messages.
+
 The callback runs synchronously on the API caller, demux, or sender thread that
 owns the event, with no library mutex held.  Calls for one session may
 overlap, so applications retaining a shared list must synchronize their

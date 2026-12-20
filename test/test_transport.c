@@ -30,6 +30,7 @@
 #include "ssh-internal.h"
 #include "dssh_test_internal.h"
 #include "auth_discovery_fixture.h"
+#include "log_expectation.h"
 #include "mock_io.h"
 #include "test_dhgex_provider.h"
 #include "test_comp.h"
@@ -5783,8 +5784,13 @@ test_initial_kex_rejects_out_of_phase(void)
 				ASSERT_OK(dssh_session_set_hostkey_verify_cb(sess, dssh_test_accept_hostkey, NULL));
 			if (kind != 4)
 				ASSERT_OK(dssh_session_set_global_request_cb(sess, initial_phase_global, &probe));
+			struct log_expectation expect = {
+				.level = DSSH_LOG_ERROR, .error = DSSH_ERROR_PARSE,
+				.stage = "SSH_MSG_KEXINIT negotiation", .detail = "expected SSH_MSG_KEXINIT",
+			};
+			ASSERT_OK(dssh_session_set_log_cb(sess, expect_library_log, &expect));
 			int ret = dssh_transport_handshake(sess);
-			bool valid = ret == DSSH_ERROR_PARSE && probe.calls == 0
+			bool valid = ret == DSSH_ERROR_PARSE && probe.calls == 0 && atomic_load(&expect.matched)
 			    && sess->trans.rekey_queue_head == NULL && sess->trans.rekey_queue_count == 0
 			    && sess->trans.rekey_queue_bytes == 0 && sess->trans.session_id == NULL
 			    && input.consumed == sizeof(input.packet) && sess->trans.tx_seq == 1
@@ -6929,6 +6935,7 @@ static struct dssh_test_entry tests[] = {
 	{ "compression/rekey_reuse", test_compression_rekey_reuse },
 	{ "compression/transform_failures", test_compression_transform_failures },
 	{ "compression/zlib", test_compression_zlib },
+	{ "identification/diagnostics", test_identification_diagnostics },
 	{ "identification/grammar", test_identification_grammar },
 	{ "identification/bytes", test_identification_bytes },
 	{ "identification/bounds", test_identification_bounds },

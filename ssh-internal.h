@@ -301,7 +301,7 @@ struct dssh_log_forward_queue {
 #define DSSH_ASCII_DEL 127
 
 /* Practical buffer sizes for algorithm name-lists and per-channel
- * request data.  See README.md "Limits". */
+ * request data.  See docs/protocol-notes.md "Limits". */
 #define DSSH_NAMELIST_BUF_SIZE 1024
 #define DSSH_REQ_DATA_BUF_SIZE 1024
 

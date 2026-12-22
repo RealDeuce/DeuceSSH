@@ -49,7 +49,7 @@ DSSH_PUBLIC void dssh_session_stop(dssh_session sess) DSSH_ABI(dssh_session_stop
 
 /* ================================================================
  * Channel types and builder functions.
- * See README.md for complete usage.
+ * See docs/channels.md for usage and examples.
  * ================================================================ */
 
 /* Channel type: one terminal request per channel (RFC 4254 s6.5) */

@@ -71,7 +71,7 @@ return codes and termination notification retain their existing semantics.
   `DSSH_ERROR_TERMINATED` produced only DEBUG in the demultiplexer but
   an extra ERROR during version exchange. A demultiplexer read returning
   `DSSH_ERROR_TIMEOUT` on the same wakeup produced an ERROR. The
-  [I/O contract](../deucessh.h#L139) allows any negative result on shutdown.
+  [I/O contract](../deucessh.h#L141-L157) allows any negative result on shutdown.
   The callback's return code alone cannot distinguish these cases.
   The library checks whether shutdown was already in progress when
   the I/O callback returned, before the failing path sets the flag.

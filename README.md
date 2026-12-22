@@ -1644,6 +1644,30 @@ leaves terminal modes unspecified because it does not query terminal state.
 
 ## Channel Lifecycle
 
+### Channel setup errors
+
+Use the `_ex` functions when the caller needs to distinguish a refusal, a
+timeout or a local failure. Each takes the same inputs as its handle-returning
+counterpart and a final `dssh_channel *out`. Pass a valid output pointer.
+Success returns zero and stores the new channel. Failure returns a negative
+error code and sets `*out` to NULL. The original functions still return NULL
+for every failure.
+
+| Operation | Function |
+| --- | --- |
+| Open a stream | `dssh_chan_open_ex(sess, &params, &ch)` |
+| Choose the initial TX buffer size | `dssh_chan_open_with_tx_buffer_ex(sess, &params, bytes, &ch)` |
+| Open a zero-copy channel | `dssh_chan_zc_open_ex(sess, &params, cb, cbdata, &ch)` |
+| Accept an incoming channel | `dssh_chan_accept_ex(sess, &cbs, timeout_ms, &ch)` |
+
+An outgoing open returns `DSSH_ERROR_REJECTED` when the peer refuses the
+channel or a required setup request. A reply timeout returns
+`DSSH_ERROR_TIMEOUT`. Local failures include invalid arguments
+(`DSSH_ERROR_INVALID`), an unstarted connection layer or failed initialization
+(`DSSH_ERROR_INIT`), allocation failure (`DSSH_ERROR_ALLOC`) and exhaustion of
+available channel IDs (`DSSH_ERROR_TOOMANY`). A terminated session reports
+`DSSH_ERROR_TERMINATED`. Other transport and setup errors can propagate too.
+
 ### Open sequence
 
 `dssh_chan_open()` performs the full setup sequence internally:
@@ -2226,6 +2250,13 @@ holding a mutex across the application fill interval.  Call `zc_send` or
 setup.  The library drives the setup state machine and populates
 a `struct dssh_chan_params` as requests arrive.
 
+With `dssh_chan_accept_ex()`, a zero timeout and an empty incoming queue
+return `DSSH_ERROR_NOMORE`. A positive timeout that expires returns
+`DSSH_ERROR_TIMEOUT`. A negative timeout waits indefinitely for an open.
+This timeout applies to each wait for an incoming open. Once setup begins,
+the session timeout applies. A normal policy refusal or a cancelled setup
+continues the accept loop in the same call.
+
 ### Refusing a channel before confirmation
 
 To apply a connection-wide policy, register a `dssh_channel_open_cb` on
@@ -2252,6 +2283,7 @@ the channel or sending confirmation. Zero permits setup. A negative return
 sends `SSH_MSG_CHANNEL_OPEN_FAILURE` with `SSH_OPEN_ADMINISTRATIVELY_PROHIBITED`
 and continues waiting for another open in the same accept call. A positive
 return is invalid and causes refusal followed by a NULL return from accept.
+The `_ex` variant reports `DSSH_ERROR_INVALID` if that refusal succeeds.
 
 For example, after accepting SFTP as the first channel, the application can
 clear `accept_more` to refuse additional channels. If a shell is allowed a

@@ -141,7 +141,9 @@ test_open_policy_errors(void)
 	ASSERT_OK(peer_id_dispatch_open(ctx.server, "session", 8));
 	ASSERT_OK(peer_id_dispatch_open(ctx.server, "session", 9));
 	/* Invalid results fail closed and stop this accept before the next open. */
-	ASSERT_NULL(dssh_chan_accept(ctx.server, &accept_cbs_all, 0));
+	dssh_channel out;
+	ASSERT_EQ(dssh_chan_accept_ex(ctx.server, &accept_cbs_all, 0, &out), DSSH_ERROR_INVALID);
+	ASSERT_NULL(out);
 	ASSERT_TRUE(atomic_load(&expect.matched));
 	ASSERT_EQ_U(policy.calls, 1);
 	ASSERT_TRUE(open_policy_refused(ctx.client, 8));

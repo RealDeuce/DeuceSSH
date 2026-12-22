@@ -17,6 +17,12 @@ Open shell, exec and subsystem channels with a `dssh_chan_params` builder and
 channel's purpose. `dssh_chan_accept()` performs server setup through
 `dssh_chan_accept_cbs` and returns the established channel.
 
+Each channel constructor also has an [error-returning variant](../README.md#channel-setup-errors).
+The status and handle belong to the individual call, so concurrent opens on
+one session can handle failures independently. On the server, a nonblocking
+`dssh_chan_accept_ex()` returns `DSSH_ERROR_NOMORE` when the queue is empty.
+A timed wait that expires returns `DSSH_ERROR_TIMEOUT`.
+
 Serialize lifecycle operations and stop application threads that use the handles
 before stopping or cleaning up the session. From a permitted calling context,
 `dssh_chan_close()` consumes its handle; follow the header
@@ -65,18 +71,20 @@ to the caller until close or session shutdown.
 ```c
 #include "deucessh-conn.h"
 
-dssh_channel example_open_exec(dssh_session session, const char *command)
+int example_open_exec(dssh_session session, const char *command, dssh_channel *out)
 {
+    if (out == NULL)
+        return DSSH_ERROR_INVALID;
+    *out = NULL;
     struct dssh_chan_params params;
     int ret = dssh_chan_params_init(&params, DSSH_CHAN_EXEC);
     if (ret != 0)
-        return NULL;
+        return ret;
     ret = dssh_chan_params_set_command(&params, command);
-    dssh_channel channel = NULL;
     if (ret == 0)
-        channel = dssh_chan_open(session, &params);
+        ret = dssh_chan_open_ex(session, &params, out);
     dssh_chan_params_free(&params);
-    return channel;
+    return ret;
 }
 ```
 

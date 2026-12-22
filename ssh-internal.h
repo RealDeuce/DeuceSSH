@@ -544,10 +544,11 @@ struct dssh_session_s {
 	const char *rx_detail;
 	/* A read can itself fail with TERMINATED, or return another error
 	 * after shutdown woke it. Classify it before publishing termination. */
-	enum { DSSH_RX_DEFAULT, DSSH_RX_FAILURE, DSSH_RX_SECONDARY } rx_diagnostic;
+	enum { DSSH_RX_DEFAULT, DSSH_RX_FAILURE, DSSH_RX_SECONDARY, DSSH_RX_APPLICATION } rx_diagnostic;
 	/* The packet engine owns pending slot diagnostics until release. */
 	int queued_tx_error;
 	const char *queued_tx_operation;
+	const char *invalid_tx_callback;
 	/* Shared with callers receiving the result of a terminal send. */
 	atomic_int tx_secondary_error;
 	atomic_bool local_shutdown;
@@ -674,6 +675,15 @@ dssh_rx_error(struct dssh_session_s *sess, int error, const char *detail)
 {
 	sess->rx_detail = detail;
 	return error;
+}
+
+/* Only use at checks on application inputs or callback results. A peer
+ * message or a valid negative callback result can have the same error code. */
+static inline int
+dssh_rx_application_error(struct dssh_session_s *sess, int error, const char *detail)
+{
+	sess->rx_diagnostic = DSSH_RX_APPLICATION;
+	return dssh_rx_error(sess, error, detail);
 }
 
 /* A failed release of a valid owned mutex leaves no recoverable ownership or

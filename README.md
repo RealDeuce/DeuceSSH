@@ -2447,17 +2447,24 @@ dssh_session_set_terminate_cb(sess, my_terminate_handler, my_context);
 ### Structured diagnostics
 
 The optional per-session log callback receives records at the selected
-level and every more severe level. The default is `DSSH_LOG_ERROR`.
+level and every more severe level. The default `DSSH_LOG_ERROR` includes
+`DSSH_LOG_CRITICAL`. Select `DSSH_LOG_CRITICAL` alone to isolate confirmed
+application mistakes.
 
 | Level | Intended use |
 | --- | --- |
-| `DSSH_LOG_ERROR` | An operation failed unexpectedly or the application violated an API contract. |
+| `DSSH_LOG_CRITICAL` | The application violated an API contract, such as starting the connection layer twice or returning an invalid callback status. |
+| `DSSH_LOG_ERROR` | An operation failed unexpectedly. |
 | `DSSH_LOG_WARNING` | The library encountered an abnormal condition and continued, such as ignoring a malformed channel message. |
 | `DSSH_LOG_DEBUG` | Normal activity, expected outcomes such as a request for another authentication method, and extra diagnostic context. |
 
-Use `record->level` to filter diagnostics and the API return value to determine
-whether an operation succeeded. Some failures produce several records
-and others only a return value.
+The table lists the levels in severity order. Their numeric values preserve
+the original ABI, so use the named constants when checking `record->level`.
+For example, a positive return from a receive callback violates its contract
+and produces CRITICAL. A negative `DSSH_ERROR_INVALID` from that callback
+and a malformed peer identification can both produce ERROR. Use the API
+return value to determine whether an operation succeeded. Some failures
+produce several records and others only a return value.
 
 A well-formed peer disconnect with reason `DSSH_DISCONNECT_BY_APPLICATION`
 (11) produces a DEBUG record with the peer's reason, description and
@@ -2468,12 +2475,12 @@ through `dssh_session_get_disconnect_reason()` at every log level.
 
 Termination summaries, including cleanup of an already terminated
 session, use DEBUG. So does an intentional `DSSH_AUTH_DISCONNECT`
-decision by a server authentication callback. A failed disconnect send
-still produces an ERROR. See the [log level audit](docs/audit-log-levels.md)
+decision by a server authentication callback. An I/O timeout while sending
+the disconnect still produces an ERROR. See the [log level audit](docs/audit-log-levels.md)
 for the affected paths and regression tests.
 
 Use `dssh_session_set_log_level()` to change the threshold. This example
-enables errors and warnings.
+enables CRITICAL, ERROR and WARNING records.
 
 ```c
 static dssh_log_action

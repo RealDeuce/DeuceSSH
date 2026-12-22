@@ -4045,7 +4045,7 @@ dssh_session_start(struct dssh_session_s *sess)
 	if (connection_api_forbidden(sess) || session_scope_active(sess))
 		return DSSH_ERROR_INVALID;
 	if (sess->conn_initialized) {
-		DSSH_LOGF(sess, DSSH_LOG_ERROR, DSSH_ERROR_INIT, "Session connection layer is already started");
+		DSSH_LOGF(sess, DSSH_LOG_CRITICAL, DSSH_ERROR_INIT, "Session connection layer is already started");
 		return DSSH_ERROR_INIT;
 	}
 	if (sess->terminate)
@@ -6937,6 +6937,9 @@ chan_accept_inner(struct dssh_session_s *sess, const struct dssh_chan_accept_cbs
 
 		if (sess->channel_open_cb != NULL) {
 			int decision = call_channel_open(sess);
+			if (decision > 0)
+				DSSH_LOGF(sess, DSSH_LOG_CRITICAL, DSSH_ERROR_INVALID,
+				    "Invalid channel open callback result %d", decision);
 			if (sess->terminate)
 				return NULL;
 			if (decision != 0) {
@@ -6946,11 +6949,8 @@ chan_accept_inner(struct dssh_session_s *sess, const struct dssh_chan_accept_cbs
 					session_set_terminate(sess);
 					return NULL;
 				}
-				if (decision > 0) {
-					DSSH_LOGF(sess, DSSH_LOG_ERROR, DSSH_ERROR_INVALID,
-					    "Invalid channel open callback result %d", decision);
+				if (decision > 0)
 					return NULL;
-				}
 				continue;
 			}
 		}

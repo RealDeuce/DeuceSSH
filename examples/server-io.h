@@ -96,8 +96,8 @@ example_socket_transfer(const struct example_socket_io *io, uint8_t *buffer, siz
 		/* Read available final bytes before reporting a peer hangup. */
 		if (transmit && (item.revents & (POLLHUP | POLLERR)) != 0)
 			return DSSH_ERROR_INIT;
-		if ((item.revents & wanted) == 0) {
-			if ((item.revents & (POLLHUP | POLLERR)) != 0)
+		if ((item.revents & (wanted | POLLHUP)) == 0) {
+			if ((item.revents & POLLERR) != 0)
 				return DSSH_ERROR_INIT;
 			continue;
 		}
@@ -115,8 +115,11 @@ example_socket_transfer(const struct example_socket_io *io, uint8_t *buffer, siz
 				return DSSH_ERROR_INVALID;
 			offset += advanced;
 		}
-		else if (transferred == 0)
-			return DSSH_ERROR_INIT;
+		else if (transferred == 0) {
+			if (transmit)
+				return DSSH_ERROR_INIT;
+			return offset == 0 ? DSSH_ERROR_CLOSED : DSSH_ERROR_TERMINATED;
+		}
 		else if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)
 			return DSSH_ERROR_INIT;
 	}
@@ -134,6 +137,8 @@ example_socket_line(const struct example_socket_io *io, uint8_t *buffer, size_t 
 	bool previous_cr = false;
 	for (size_t offset = 0; offset < capacity; offset++) {
 		int ret = example_socket_transfer(io, &buffer[offset], 1, session, false);
+		if (ret == DSSH_ERROR_CLOSED && offset != 0)
+			return DSSH_ERROR_TERMINATED;
 		if (ret < 0)
 			return ret;
 		if (buffer[offset] == '\n' && previous_cr) {

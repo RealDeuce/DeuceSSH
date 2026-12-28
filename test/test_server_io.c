@@ -20,10 +20,10 @@
 #include "deucessh-conn.h"
 
 enum io_case {
-	TX_FULL, RX_FULL, TX_CANCEL, RX_CANCEL, TX_ZERO, RX_EOF,
+	TX_FULL, RX_FULL, TX_CANCEL, RX_CANCEL, TX_ZERO, RX_EOF, RX_PARTIAL,
 	POLL_INTERRUPT, POLL_INVALID, POLL_NOT_READY, TX_AGAIN, RX_AGAIN,
 	TX_BAD_EXTENT, RX_BAD_EXTENT, LINE_COMPLETE, LINE_ADJACENCY,
-	LINE_SHORT, LINE_ZERO, TIME_EXPIRED, TIME_WAIT, TIME_FRACTION,
+	LINE_SHORT, LINE_EOF, LINE_PARTIAL, LINE_ZERO, TIME_EXPIRED, TIME_WAIT, TIME_FRACTION,
 	TIME_INVALID, TIME_FAILURE, TIME_BACKWARD, TIME_AFTER_POLL,
 	TIME_RESET_FAILURE, TIME_RESET, IO_CASES,
 };
@@ -273,25 +273,29 @@ one_case(enum io_case which)
 	memset(payload, 'p', sizeof(payload));
 	memset(output, 'X', sizeof(output));
 	bool line = which >= LINE_COMPLETE && which <= LINE_ZERO;
-	bool receive = which == RX_FULL || which == RX_CANCEL || which == RX_EOF
+	bool empty = which == RX_EOF || which == LINE_EOF;
+	bool partial = which == RX_PARTIAL || which == LINE_PARTIAL;
+	bool receive = which == RX_FULL || which == RX_CANCEL || empty || partial
 	    || which == POLL_INTERRUPT || which == POLL_INVALID || which == POLL_NOT_READY
 	    || which == RX_AGAIN || which == RX_BAD_EXTENT || line;
 	size_t length = which == TX_FULL || which == RX_FULL ? sizeof(payload)
-	    : which == TX_CANCEL || which == RX_CANCEL ? 2 : 1;
+	    : which == TX_CANCEL || which == RX_CANCEL || which == RX_PARTIAL ? 2 : 1;
 	if (line) {
 		const char *line = which == LINE_ADJACENCY ? "a\rb\nc\r\nZ" : "a\r\nZ";
 		length = strlen(line);
 		memcpy(payload, line, length);
 	}
-	if (valid && receive && which != RX_EOF) {
-		ssize_t prepared = send(descriptors[1], payload, length, 0);
+	if (valid && receive && !empty) {
+		/* Truncate the line immediately after CR. */
+		size_t available = which == LINE_PARTIAL ? 2 : which == RX_PARTIAL ? 1 : length;
+		ssize_t prepared = send(descriptors[1], payload, available, 0);
 		valid &= prepared >= 0;
 		if (prepared >= 0) {
 			size_t actual = (size_t)prepared;
-			valid &= actual == length;
+			valid &= actual == available;
 		}
 	}
-	if (which == RX_EOF) {
+	if (empty || partial) {
 		valid &= close(descriptors[1]) == 0;
 		descriptors[1] = -1;
 	}
@@ -317,6 +321,8 @@ one_case(enum io_case which)
 			valid &= result == DSSH_ERROR_INVALID && received == 99 && output[0] == 'X';
 		else if (which == LINE_SHORT)
 			valid &= result == DSSH_ERROR_TOOLONG && received == 0;
+		else if (which == LINE_EOF || which == LINE_PARTIAL)
+			valid &= result == (empty ? DSSH_ERROR_CLOSED : DSSH_ERROR_TERMINATED) && received == 0;
 		else {
 			size_t expected = which == LINE_ADJACENCY ? 7 : 3;
 			uint8_t next;
@@ -326,11 +332,13 @@ one_case(enum io_case which)
 	}
 	else if (valid && which != TIME_RESET_FAILURE) {
 		result = receive ? rx(output, length, sess, NULL) : tx(payload, length, sess, NULL);
-		if (which == TX_CANCEL || which == RX_CANCEL)
+		if (which == TX_CANCEL || which == RX_CANCEL || which == RX_PARTIAL)
 			valid &= result == DSSH_ERROR_TERMINATED;
 		else if (which == TX_ZERO)
 			valid &= result == DSSH_ERROR_INIT && send_calls == 1;
-		else if (which == RX_EOF || which == POLL_INVALID)
+		else if (which == RX_EOF)
+			valid &= result == DSSH_ERROR_CLOSED;
+		else if (which == POLL_INVALID)
 			valid &= result == DSSH_ERROR_INIT;
 		else if (which == TX_BAD_EXTENT || which == RX_BAD_EXTENT)
 			valid &= result == DSSH_ERROR_INVALID;
